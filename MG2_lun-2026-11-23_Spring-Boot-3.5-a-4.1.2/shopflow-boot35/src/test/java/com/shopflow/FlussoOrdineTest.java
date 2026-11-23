@@ -2,28 +2,27 @@ package com.shopflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.client.RestTestClient;
 
 // Flusso completo su HTTP: ordini -> magazzino (scarico, stessa transazione) -> pagamenti -> evento -> magazzino
-// Client di test: TestRestTemplate (Boot 3.5), con server su porta casuale
+// MG2: RestTestClient (+ @AutoConfigureRestTestClient, modulo spring-boot-resttestclient)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "shopflow.dati-demo=false")
+@AutoConfigureRestTestClient
 @Import(TestcontainersConfiguration.class)
 class FlussoOrdineTest {
 
-    @Autowired TestRestTemplate rest;
+    @Autowired RestTestClient client;
     @Autowired JdbcClient jdbc;
 
     @BeforeEach
@@ -32,11 +31,14 @@ class FlussoOrdineTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void ordineCreatoScaricaLoStockEPreparaLaSpedizione() {
-        var creazione = rest.postForEntity("/ordini", richiesta("ABC-1", 3, "12.00"), Map.class);
-        assertThat(creazione.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        var id = creazione.getBody().get("valore");
+        var id = client.post().uri("/ordini")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(richiesta("ABC-1", 3, "12.00"))
+                .exchange()
+                .expectStatus().isCreated()
+                .expectBody(Map.class).returnResult().getResponseBody()
+                .get("valore");
 
         // scarico nella stessa transazione dell'ordine (MG5)
         assertThat(giacenza("ABC-1")).isEqualTo(7);
@@ -47,29 +49,34 @@ class FlussoOrdineTest {
         assertThat(jdbc.sql("select count(*) from event_publication_archive").query(Long.class).single()).isOne();
 
         // lettura v2 dello stesso ordine
-        var intestazioni = new HttpHeaders();
-        intestazioni.add("X-API-Version", "2.0");
-        var v2 = rest.exchange("/ordini/{id}", HttpMethod.GET, new HttpEntity<>(intestazioni), Map.class, id);
-        assertThat(v2.getStatusCode()).isEqualTo(HttpStatus.OK);
-        var totale = (Map<String, Object>) v2.getBody().get("totale");
-        assertThat(totale.get("importo")).isEqualTo(36.0);
-        assertThat(totale.get("valuta")).isEqualTo("EUR");
+        client.get().uri("/ordini/{id}", id).header("X-API-Version", "2.0")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.totale.importo").isEqualTo(36.0)
+                .jsonPath("$.totale.valuta").isEqualTo("EUR");
     }
 
     @Test
     void stockInsufficienteDa409ENonLasciaTracce() {
-        var risposta = rest.postForEntity("/ordini", richiesta("ABC-1", 50, "12.00"), Map.class);
+        client.post().uri("/ordini")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(richiesta("ABC-1", 50, "12.00"))
+                .exchange()
+                .expectStatus().isEqualTo(HttpStatus.CONFLICT)
+                .expectBody().jsonPath("$.sku").isEqualTo("ABC-1");
 
-        assertThat(risposta.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(risposta.getBody()).containsEntry("sku", "ABC-1");
         assertThat(giacenza("ABC-1")).isEqualTo(10);
         assertThat(jdbc.sql("select count(*) from ordini").query(Long.class).single()).isZero();
     }
 
     @Test
     void richiestaSenzaRigheDa400() {
-        var risposta = rest.postForEntity("/ordini", Map.of("idCliente", "C-1", "righe", List.of()), Map.class);
-        assertThat(risposta.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        client.post().uri("/ordini")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("idCliente", "C-1", "righe", java.util.List.of()))
+                .exchange()
+                .expectStatus().isBadRequest();
     }
 
     // Il mapper rifiuta i campi sconosciuti (vedi comune.web.JsonConfig)
@@ -77,9 +84,12 @@ class FlussoOrdineTest {
     void campoSconosciutoNellaRichiestaDa400() {
         var corpo = new java.util.HashMap<>(richiesta("ABC-1", 1, "12.00"));
         corpo.put("scontoSegreto", 99);
-        var risposta = rest.postForEntity("/ordini", corpo, Map.class);
+        client.post().uri("/ordini")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(corpo)
+                .exchange()
+                .expectStatus().isBadRequest();
 
-        assertThat(risposta.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(giacenza("ABC-1")).isEqualTo(10);
     }
 
@@ -95,7 +105,7 @@ class FlussoOrdineTest {
     }
 
     private static Map<String, Object> richiesta(String sku, int quantita, String prezzo) {
-        return Map.of("idCliente", "C-1", "righe", List.of(Map.of(
+        return Map.of("idCliente", "C-1", "righe", java.util.List.of(Map.of(
                 "sku", sku, "quantita", quantita,
                 "prezzo", Map.of("importo", prezzo, "valuta", "EUR"))));
     }

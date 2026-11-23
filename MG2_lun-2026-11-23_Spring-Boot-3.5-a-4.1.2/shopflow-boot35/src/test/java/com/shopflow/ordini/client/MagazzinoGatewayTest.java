@@ -35,9 +35,9 @@ class MagazzinoGatewayTest {
 
     @DynamicPropertySource
     static void indirizzo(DynamicPropertyRegistry registry) {
-        registry.add("shopflow.magazzino.base-url",
+        registry.add("spring.http.serviceclient.magazzino.base-url",
                 () -> "http://localhost:" + server.getAddress().getPort());
-        registry.add("shopflow.magazzino.read-timeout", () -> "300ms");
+        registry.add("spring.http.serviceclient.magazzino.read-timeout", () -> "300ms");
     }
 
     @Autowired MagazzinoGateway gateway;

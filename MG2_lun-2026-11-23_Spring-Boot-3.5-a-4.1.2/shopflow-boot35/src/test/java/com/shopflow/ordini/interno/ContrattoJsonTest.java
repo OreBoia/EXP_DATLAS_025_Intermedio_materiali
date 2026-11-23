@@ -3,8 +3,8 @@ package com.shopflow.ordini.interno;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.exc.MismatchedInputException;
 import com.shopflow.comune.Denaro;
 import com.shopflow.comune.web.JsonConfig;
 import java.time.Instant;

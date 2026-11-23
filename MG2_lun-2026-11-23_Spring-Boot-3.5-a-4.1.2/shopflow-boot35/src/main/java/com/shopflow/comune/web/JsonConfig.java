@@ -1,16 +1,16 @@
 package com.shopflow.comune.web;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import tools.jackson.databind.DeserializationFeature;
 
-// Personalizza il mapper JSON di Boot 3.5 (Jackson 2): il contratto dell'API rifiuta i campi sconosciuti
+// Personalizza il mapper JSON di Boot 4 (Jackson 3, JsonMapper immutabile: si configura con il builder): il contratto dell'API rifiuta i campi sconosciuti
 @Configuration
 public class JsonConfig {
 
     @Bean
-    Jackson2ObjectMapperBuilderCustomizer rifiutaCampiSconosciuti() {
-        return builder -> builder.featuresToEnable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+    JsonMapperBuilderCustomizer rifiutaCampiSconosciuti() {
+        return builder -> builder.enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     }
 }

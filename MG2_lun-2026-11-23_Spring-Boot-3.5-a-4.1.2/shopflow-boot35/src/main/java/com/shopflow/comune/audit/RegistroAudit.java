@@ -1,13 +1,14 @@
 package com.shopflow.comune.audit;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 // Destinazione dell'audit: scrive nel log una riga JSON che altri strumenti (raccolta log, allarmi) leggono.
 // Il formato è un contratto indipendente dall'API REST, per questo il registro ha un mapper TUTTO SUO.
@@ -17,7 +18,11 @@ public class RegistroAudit {
 
     private static final Logger log = LoggerFactory.getLogger(RegistroAudit.class);
 
-    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+    // Jackson 3: mapper immutabile (si configura con il builder), java.time è già incluso.
+    // Le date escono in ISO-8601 di default: chi legge i log si aspetta ancora il numero, quindi si riattivano i timestamp
+    private final ObjectMapper mapper = JsonMapper.builder()
+            .enable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .build();
 
     public void scrivi(String azione, String metodo, Object esito) {
         log.info("AUDIT {}", comeJson(Instant.now(), azione, metodo, esito));
@@ -32,7 +37,7 @@ public class RegistroAudit {
         voce.put("esito", esito);
         try {
             return mapper.writeValueAsString(voce);
-        } catch (JsonProcessingException e) {                    // eccezione controllata in Jackson 2
+        } catch (JacksonException e) {                            // Jackson 3: eccezione NON controllata
             return "{\"errore\":\"voce di audit non serializzabile\"}";
         }
     }

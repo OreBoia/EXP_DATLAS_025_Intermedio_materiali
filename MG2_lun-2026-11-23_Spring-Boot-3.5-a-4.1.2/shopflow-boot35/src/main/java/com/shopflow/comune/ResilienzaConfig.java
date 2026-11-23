@@ -1,9 +1,9 @@
 package com.shopflow.comune;
 
 import org.springframework.context.annotation.Configuration;
-import org.springframework.retry.annotation.EnableRetry;
+import org.springframework.resilience.annotation.EnableResilientMethods;
 
-// MG4: attiva @Retryable della libreria Spring Retry (in Spring Boot 3.5 la resilienza dichiarativa è questa)
+// MG4 Intermedio: attiva @Retryable e @ConcurrencyLimit di Spring Framework 7 (al posto di Spring Retry)
 @Configuration
-@EnableRetry
+@EnableResilientMethods
 class ResilienzaConfig {}

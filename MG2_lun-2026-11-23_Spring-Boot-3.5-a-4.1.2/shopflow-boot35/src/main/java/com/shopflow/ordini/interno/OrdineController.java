@@ -17,8 +17,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 // MG3: adattatore in ingresso, traduce HTTP in una chiamata alla porta
-// MG2: due versioni dello stesso endpoint, scelte a mano con la condizione "headers" della mappatura:
-// con Spring Framework 6.2 non esiste un supporto nativo al versionamento
+// MG2: due versioni dello stesso endpoint, lette dall'header X-API-Version (vedi WebConfig)
 @RestController
 @RequestMapping("/ordini")
 class OrdineController {
@@ -37,14 +36,12 @@ class OrdineController {
         return creaOrdine.esegui(richiesta);
     }
 
-    // v1: è la versione di default, risponde anche quando l'header X-API-Version manca o ha un altro valore
-    @GetMapping("/{id}")
+    @GetMapping(path = "/{id}", version = "1.0")
     ResponseEntity<OrdineV1> dettaglioV1(@PathVariable UUID id) {
         return ResponseEntity.of(servizio.v1(new OrdineId(id)));
     }
 
-    // v2: scelta solo se l'header vale esattamente 2.0 (la mappatura più specifica vince)
-    @GetMapping(path = "/{id}", headers = "X-API-Version=2.0")
+    @GetMapping(path = "/{id}", version = "2.0")
     ResponseEntity<OrdineV2> dettaglioV2(@PathVariable UUID id) {
         return ResponseEntity.of(servizio.v2(new OrdineId(id)));
     }

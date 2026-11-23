@@ -15,15 +15,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 // MG4 Intermedio: chiamata da un altro bean (passa dal proxy) e chiamata con this (lo salta)
 @SpringBootTest(properties = "shopflow.dati-demo=false")
 @Import(TestcontainersConfiguration.class)
 class AuditAspectTest {
 
-    @MockBean RegistroAudit registro;         // collaboratore dell'aspect, sostituito da un mock
-    @MockBean ScaricoMagazzino magazzino;     // il magazzino non serve per questa prova
+    @MockitoBean RegistroAudit registro;         // collaboratore dell'aspect, sostituito da un mock
+    @MockitoBean ScaricoMagazzino magazzino;     // il magazzino non serve per questa prova
     @Autowired CreaOrdineService servizio;       // il bean iniettato è il proxy
 
     @Test

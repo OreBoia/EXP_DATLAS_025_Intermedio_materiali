@@ -21,7 +21,7 @@ class ErroriOrdineHttp {
 
     @ExceptionHandler
     ProblemDetail pagamento(PagamentoRifiutatoException e) {
-        var p = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, e.getMessage());
+        var p = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
         p.setTitle("Pagamento rifiutato");
         return p;
     }

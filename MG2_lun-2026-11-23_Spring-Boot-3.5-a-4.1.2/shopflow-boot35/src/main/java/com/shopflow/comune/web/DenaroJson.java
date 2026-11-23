@@ -1,41 +1,40 @@
 package com.shopflow.comune.web;
 
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.JsonSerializer;
-import com.fasterxml.jackson.databind.SerializerProvider;
 import com.shopflow.comune.Denaro;
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.Currency;
-import org.springframework.boot.jackson.JsonComponent;
+import org.springframework.boot.jackson.JacksonComponent;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.ValueSerializer;
 
 // Formato JSON di Denaro deciso a mano: {"importo": 25.50, "valuta": "EUR"}.
-// @JsonComponent registra serializzatore e deserializzatore nel mapper di Boot 3.5 (Jackson 2)
-@JsonComponent
+// @JacksonComponent (ex @JsonComponent) registra serializzatore e deserializzatore nel mapper di Boot 4 (Jackson 3)
+@JacksonComponent
 public class DenaroJson {
 
-    public static class Serializzatore extends JsonSerializer<Denaro> {
+    public static class Serializzatore extends ValueSerializer<Denaro> {
         @Override
-        public void serialize(Denaro denaro, JsonGenerator generatore, SerializerProvider provider) throws IOException {
+        public void serialize(Denaro denaro, JsonGenerator generatore, SerializationContext contesto) {
             generatore.writeStartObject();
-            generatore.writeNumberField("importo", denaro.importo());
-            generatore.writeStringField("valuta", denaro.valuta().getCurrencyCode());
+            generatore.writeNumberProperty("importo", denaro.importo());
+            generatore.writeStringProperty("valuta", denaro.valuta().getCurrencyCode());
             generatore.writeEndObject();
         }
     }
 
-    public static class Deserializzatore extends JsonDeserializer<Denaro> {
+    public static class Deserializzatore extends ValueDeserializer<Denaro> {
         @Override
-        public Denaro deserialize(JsonParser parser, DeserializationContext contesto) throws IOException {
-            JsonNode nodo = parser.getCodec().readTree(parser);
+        public Denaro deserialize(JsonParser parser, DeserializationContext contesto) {
+            JsonNode nodo = parser.readValueAsTree();
             if (!nodo.hasNonNull("importo") || !nodo.hasNonNull("valuta"))
                 return contesto.reportInputMismatch(Denaro.class, "importo e valuta sono obbligatori");
-            return new Denaro(new BigDecimal(nodo.get("importo").asText()),
-                    Currency.getInstance(nodo.get("valuta").asText()));
+            return new Denaro(new BigDecimal(nodo.get("importo").asString()),
+                    Currency.getInstance(nodo.get("valuta").asString()));
         }
     }
 }

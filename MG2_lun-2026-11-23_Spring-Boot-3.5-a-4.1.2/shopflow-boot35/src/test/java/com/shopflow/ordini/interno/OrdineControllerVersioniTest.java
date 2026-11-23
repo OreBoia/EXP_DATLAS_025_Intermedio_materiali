@@ -14,8 +14,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 // MG2 Intermedio: un test per ogni versione pubblicata + versione non supportata
@@ -26,8 +26,8 @@ class OrdineControllerVersioniTest {
     private static final Instant CREATO = Instant.parse("2026-11-23T14:30:00Z");
 
     @Autowired MockMvc mockMvc;
-    @MockBean CreaOrdine creaOrdine;                      // sostituisce il bean nel contesto con un mock
-    @MockBean OrdineQueryService servizio;
+    @MockitoBean CreaOrdine creaOrdine;                  // MG2: @MockitoBean al posto di @MockBean
+    @MockitoBean OrdineQueryService servizio;
 
     @BeforeEach
     void dati() {
@@ -53,12 +53,10 @@ class OrdineControllerVersioniTest {
                .andExpect(jsonPath("$.creatoIl").value("2026-11-23T14:30:00Z"));
     }
 
-    // Senza supporto nativo al versionamento, una versione sconosciuta non è un errore: cade sulla mappatura di default
     @Test
-    void versioneSconosciutaRiceveLaV1() throws Exception {
+    void versioneNonSupportataDa400() throws Exception {
         mockMvc.perform(get("/ordini/{id}", ID).header("X-API-Version", "9.9"))
-               .andExpect(status().isOk())
-               .andExpect(jsonPath("$.totale").value(25.50));
+               .andExpect(status().isBadRequest());
     }
 
     @Test
