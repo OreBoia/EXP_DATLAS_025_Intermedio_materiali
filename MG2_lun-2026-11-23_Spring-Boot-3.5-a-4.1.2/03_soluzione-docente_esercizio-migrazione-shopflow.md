@@ -92,8 +92,50 @@ Ogni passo dell'esercizio fa incontrare una voce delle slide in forma reale. Tut
 7. **Passo 8** – `spring.persistence.exceptiontranslation.enabled`, migrator rimosso.
 8. **Passo 9** – il `diff` mostra solo i `ProblemDetail`. Risposte accettabili: *accettare* (per la RFC 9457 un `type` assente
    equivale a `about:blank`, e l'ordine dei campi di un oggetto JSON non ha significato), purché si dica a chi consuma l'API;
-   oppure *neutralizzare* impostando un `type` proprio. In ogni caso la decisione va scritta.
+   oppure *neutralizzare* reimpostando `about:blank`. Un `type` proprio è una terza strada: non annulla la differenza,
+   è una modifica voluta del contratto. In ogni caso la decisione va scritta. Il codice è qui sotto.
 9. **Fase B** – `WebConfig` con `configureApiVersioning`, `version = "1.0"/"2.0"`, test `versioneNonSupportataDa400`; `FlussoOrdineTest` con `RestTestClient`.
+
+### Passo 9: le tre soluzioni per il `type` di `ProblemDetail`
+
+| Scelta | Modifica al codice | Effetto sul `diff` con la baseline | Da scrivere in `MIGRAZIONE.md` |
+|---|---|---|---|
+| **A. Accettare** (è quella della patch) | nessuna per il `type` | `type` assente, ordine dei campi diverso | per la RFC 9457 `type` assente = `about:blank`; chi viene avvisato |
+| **B. Neutralizzare** | `p.setType(URI.create("about:blank"))` | `type` ricompare; l'ordine dei campi può restare diverso | l'ordine dei campi di un oggetto JSON non ha significato |
+| **C. Tipo personalizzato** | `p.setType(URI.create("https://..."))` | `type` con un valore nuovo | è un cambio del contratto: va comunicato a chi usa l'API |
+
+**Dove si scrive:** in `src/main/java/com/shopflow/ordini/interno/ErroriOrdineHttp.java`, nei metodi `stock` (409) e
+`pagamento` (422), dopo `ProblemDetail.forStatusAndDetail(...)` e prima di `return p`. Serve `import java.net.URI;`.
+
+Soluzione C:
+
+```java
+@ExceptionHandler
+ProblemDetail stock(StockInsufficienteException e) {
+    var p = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+    p.setType(URI.create("https://shopflow.example/problemi/stock-insufficiente"));
+    p.setTitle("Stock insufficiente");
+    p.setProperty("sku", e.sku());
+    return p;
+}
+
+@ExceptionHandler
+ProblemDetail pagamento(PagamentoRifiutatoException e) {
+    var p = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
+    p.setType(URI.create("https://shopflow.example/problemi/pagamento-rifiutato"));
+    p.setTitle("Pagamento rifiutato");
+    return p;
+}
+```
+
+Per la soluzione B si usa `URI.create("about:blank")` nelle stesse due righe.
+
+L'URI di `shopflow.example` è un esempio: va scelto un identificativo stabile, diverso per ogni tipo di errore. È utile,
+ma non obbligatorio, che apra una pagina di documentazione. Per verificare: riavviare l'applicazione, rilanciare
+`scripts/cattura-contratto.sh dopo-4.1.2.txt` e rifare il `diff`.
+
+La serializzazione dei tre casi è stata provata il 30/11/2026 con Spring Framework 7.0.10 e Jackson 3.1.7 su un
+`ProblemDetail` isolato, non avviando ShopFlow.
 
 ## 5. Scoperte che precisano il riferimento (`02_riferimento_...`) e le slide
 
@@ -112,4 +154,27 @@ Misurate su ShopFlow con Boot 4.1.2. Conviene correggere il riferimento prima di
 6. **Testcontainers 2**: artefatti rinominati (non più gestiti con i vecchi nomi) e `org.testcontainers.containers.PostgreSQLContainer` deprecato.
 7. **`ClientHttpRequestFactorySettings`** è sparita (c'è `HttpClientSettings`); chi non adotta `@ImportHttpServices` deve cambiarla comunque.
 8. `@JsonTest` ha lasciato invariato il package; `@WebMvcTest` no.
+9. **Registro eventi di Modulith su un database già popolato.** Emerso dall'errore di uno studente, non dalle prove al §2.
+   Con un database che contiene eventi scritti dalla versione su Boot 3.5, l'avvio su 4.1.2 con `ddl-auto=update` registra:
+   ```text
+   Error executing DDL "alter table if exists event_publication_archive add column completion_attempts integer not null"
+   ERROR: column "completion_attempts" of relation "event_publication_archive" contains null values
+   ```
+   Modulith 2.1.3 aggiunge `status`, `last_resubmission_date` e `completion_attempts`; l'ultima è un `int` primitivo
+   (controllato nel jar), quindi Hibernate la crea `NOT NULL` senza default e PostgreSQL la rifiuta se la tabella ha righe.
+   Lo stesso vale per `event_publication`, se non è vuota. Di norma Hibernate registra l'errore e prosegue: è prevedibile
+   un fallimento successivo, quando l'applicazione usa la colonna mancante. I test con Testcontainers partono da un
+   database vuoto e non lo intercettano.
+
+   Rimedio che conserva i dati, da eseguire sul database `shopflow` con un client SQL (`psql`, pgAdmin, IDE), poi riavviare:
+   ```sql
+   alter table event_publication         add column if not exists completion_attempts integer not null default 0;
+   alter table event_publication_archive add column if not exists completion_attempts integer not null default 0;
+   ```
+   Facoltativo, dopo il riavvio (quando esiste la colonna `status`):
+   ```sql
+   update event_publication_archive set status = 'COMPLETED' where status is null;
+   ```
+   In sviluppo, se i dati non servono, si può invece ricreare il database. Il rimedio SQL non è stato provato su ShopFlow.
+   In aula: `ddl-auto=update` non migra i dati esistenti; in produzione serve uno script Flyway/Liquibase.
 
