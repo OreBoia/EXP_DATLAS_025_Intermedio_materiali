@@ -113,9 +113,3 @@ Misurate su ShopFlow con Boot 4.1.2. Conviene correggere il riferimento prima di
 7. **`ClientHttpRequestFactorySettings`** è sparita (c'è `HttpClientSettings`); chi non adotta `@ImportHttpServices` deve cambiarla comunque.
 8. `@JsonTest` ha lasciato invariato il package; `@WebMvcTest` no.
 
-## 6. Come condurre la sessione
-
-- Fate prima il **Passo 0** insieme (baseline e contratto): gli studenti capiscono perché si fotografa *prima*.
-- Il **Passo 7** è il più istruttivo: lasciate che il fallimento di `MagazzinoGatewayTest` resti rosso qualche minuto prima di dare indizi.
-- Chi finisce la Fase A in anticipo passa alla Fase B; chi è in ritardo salta i Passi 11 e 12.
-- Alla fine confrontate le decisioni sui `ProblemDetail` e sulla riga di audit: non esiste una risposta unica, esiste una risposta motivata.
