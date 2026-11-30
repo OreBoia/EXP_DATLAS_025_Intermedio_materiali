@@ -1,0 +1,733 @@
+diff -ruN a/pom.xml b/pom.xml
+--- a/pom.xml	2026-11-23 17:24:32.328359520 +0100
++++ b/pom.xml	2026-11-23 17:22:38.959017852 +0100
+@@ -7,7 +7,7 @@
+     <parent>
+         <groupId>org.springframework.boot</groupId>
+         <artifactId>spring-boot-starter-parent</artifactId>
+-        <version>3.5.16</version>
++        <version>4.1.2</version>
+         <relativePath/>
+     </parent>
+ 
+@@ -21,7 +21,7 @@
+         <!-- Java 25 è già in uso (primo passo dell'ordine di migrazione): l'esercizio riguarda solo Spring -->
+         <java.version>25</java.version>
+         <!-- Spring Modulith non è gestito da Boot. La linea 1.4.x è quella costruita su Boot 3.5 -->
+-        <spring-modulith.version>1.4.14</spring-modulith.version>
++        <spring-modulith.version>2.1.3</spring-modulith.version>
+         <archunit.version>1.4.2</archunit.version>
+     </properties>
+ 
+@@ -29,7 +29,11 @@
+         <!-- Boot 3.5: UN solo starter per il web (MVC, Jackson, validazione di base, RestClient, Tomcat) -->
+         <dependency>
+             <groupId>org.springframework.boot</groupId>
+-            <artifactId>spring-boot-starter-web</artifactId>
++            <artifactId>spring-boot-starter-webmvc</artifactId>
++        </dependency>
++        <dependency>
++            <groupId>org.springframework.boot</groupId>
++            <artifactId>spring-boot-starter-restclient</artifactId>
+         </dependency>
+         <dependency>
+             <groupId>org.springframework.boot</groupId>
+@@ -42,12 +46,7 @@
+         <!-- @Aspect e proxy AOP (usati anche da @Retryable di Spring Retry) -->
+         <dependency>
+             <groupId>org.springframework.boot</groupId>
+-            <artifactId>spring-boot-starter-aop</artifactId>
+-        </dependency>
+-        <!-- Resilienza in 3.5: libreria Spring Retry (versione gestita da Boot) -->
+-        <dependency>
+-            <groupId>org.springframework.retry</groupId>
+-            <artifactId>spring-retry</artifactId>
++            <artifactId>spring-boot-starter-aspectj</artifactId>
+         </dependency>
+ 
+         <!-- Moduli e registro degli eventi -->
+@@ -73,7 +72,7 @@
+             <optional>true</optional>
+         </dependency>
+ 
+-        <!-- Test: in 3.5 un solo starter porta JUnit, Mockito, AssertJ, MockMvc, JsonPath, TestRestTemplate... -->
++        <!-- Test: starter di base + uno starter di test per ogni tecnologia usata dai test -->
+         <dependency>
+             <groupId>org.springframework.boot</groupId>
+             <artifactId>spring-boot-starter-test</artifactId>
+@@ -81,18 +80,29 @@
+         </dependency>
+         <dependency>
+             <groupId>org.springframework.boot</groupId>
++            <artifactId>spring-boot-starter-webmvc-test</artifactId>
++            <scope>test</scope>
++        </dependency>
++        <!-- TestRestTemplate e RestTestClient -->
++        <dependency>
++            <groupId>org.springframework.boot</groupId>
++            <artifactId>spring-boot-resttestclient</artifactId>
++            <scope>test</scope>
++        </dependency>
++        <dependency>
++            <groupId>org.springframework.boot</groupId>
+             <artifactId>spring-boot-testcontainers</artifactId>
+             <scope>test</scope>
+         </dependency>
+-        <!-- Testcontainers 1.x: artefatti senza il prefisso "testcontainers-" -->
++        <!-- Testcontainers 2.x: gli artefatti hanno il prefisso "testcontainers-" -->
+         <dependency>
+             <groupId>org.testcontainers</groupId>
+-            <artifactId>junit-jupiter</artifactId>
++            <artifactId>testcontainers-junit-jupiter</artifactId>
+             <scope>test</scope>
+         </dependency>
+         <dependency>
+             <groupId>org.testcontainers</groupId>
+-            <artifactId>postgresql</artifactId>
++            <artifactId>testcontainers-postgresql</artifactId>
+             <scope>test</scope>
+         </dependency>
+         <dependency>
+diff -ruN a/src/main/java/com/shopflow/comune/audit/RegistroAudit.java b/src/main/java/com/shopflow/comune/audit/RegistroAudit.java
+--- a/src/main/java/com/shopflow/comune/audit/RegistroAudit.java	2026-11-23 17:24:32.325164097 +0100
++++ b/src/main/java/com/shopflow/comune/audit/RegistroAudit.java	2026-11-23 17:20:51.698225324 +0100
+@@ -1,13 +1,14 @@
+ package com.shopflow.comune.audit;
+ 
+-import com.fasterxml.jackson.core.JsonProcessingException;
+-import com.fasterxml.jackson.databind.ObjectMapper;
+-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+ import java.time.Instant;
+ import java.util.LinkedHashMap;
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ import org.springframework.stereotype.Component;
++import tools.jackson.core.JacksonException;
++import tools.jackson.databind.ObjectMapper;
++import tools.jackson.databind.cfg.DateTimeFeature;
++import tools.jackson.databind.json.JsonMapper;
+ 
+ // Destinazione dell'audit: scrive nel log una riga JSON che altri strumenti (raccolta log, allarmi) leggono.
+ // Il formato è un contratto indipendente dall'API REST, per questo il registro ha un mapper TUTTO SUO.
+@@ -17,7 +18,11 @@
+ 
+     private static final Logger log = LoggerFactory.getLogger(RegistroAudit.class);
+ 
+-    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
++    // Jackson 3: mapper immutabile (si configura con il builder), java.time è già incluso.
++    // Le date escono in ISO-8601 di default: chi legge i log si aspetta ancora il numero, quindi si riattivano i timestamp
++    private final ObjectMapper mapper = JsonMapper.builder()
++            .enable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
++            .build();
+ 
+     public void scrivi(String azione, String metodo, Object esito) {
+         log.info("AUDIT {}", comeJson(Instant.now(), azione, metodo, esito));
+@@ -32,7 +37,7 @@
+         voce.put("esito", esito);
+         try {
+             return mapper.writeValueAsString(voce);
+-        } catch (JsonProcessingException e) {                    // eccezione controllata in Jackson 2
++        } catch (JacksonException e) {                            // Jackson 3: eccezione NON controllata
+             return "{\"errore\":\"voce di audit non serializzabile\"}";
+         }
+     }
+diff -ruN a/src/main/java/com/shopflow/comune/ResilienzaConfig.java b/src/main/java/com/shopflow/comune/ResilienzaConfig.java
+--- a/src/main/java/com/shopflow/comune/ResilienzaConfig.java	2026-11-23 17:24:32.325203088 +0100
++++ b/src/main/java/com/shopflow/comune/ResilienzaConfig.java	2026-11-23 17:18:14.072888669 +0100
+@@ -1,9 +1,9 @@
+ package com.shopflow.comune;
+ 
+ import org.springframework.context.annotation.Configuration;
+-import org.springframework.retry.annotation.EnableRetry;
++import org.springframework.resilience.annotation.EnableResilientMethods;
+ 
+-// MG4: attiva @Retryable della libreria Spring Retry (in Spring Boot 3.5 la resilienza dichiarativa è questa)
++// MG4 Intermedio: attiva @Retryable e @ConcurrencyLimit di Spring Framework 7 (al posto di Spring Retry)
+ @Configuration
+-@EnableRetry
++@EnableResilientMethods
+ class ResilienzaConfig {}
+diff -ruN a/src/main/java/com/shopflow/comune/web/DenaroJson.java b/src/main/java/com/shopflow/comune/web/DenaroJson.java
+--- a/src/main/java/com/shopflow/comune/web/DenaroJson.java	2026-11-23 17:24:32.325007355 +0100
++++ b/src/main/java/com/shopflow/comune/web/DenaroJson.java	2026-11-23 17:18:14.072990570 +0100
+@@ -1,41 +1,40 @@
+ package com.shopflow.comune.web;
+ 
+-import com.fasterxml.jackson.core.JsonGenerator;
+-import com.fasterxml.jackson.core.JsonParser;
+-import com.fasterxml.jackson.databind.DeserializationContext;
+-import com.fasterxml.jackson.databind.JsonDeserializer;
+-import com.fasterxml.jackson.databind.JsonNode;
+-import com.fasterxml.jackson.databind.JsonSerializer;
+-import com.fasterxml.jackson.databind.SerializerProvider;
+ import com.shopflow.comune.Denaro;
+-import java.io.IOException;
+ import java.math.BigDecimal;
+ import java.util.Currency;
+-import org.springframework.boot.jackson.JsonComponent;
++import org.springframework.boot.jackson.JacksonComponent;
++import tools.jackson.core.JsonGenerator;
++import tools.jackson.core.JsonParser;
++import tools.jackson.databind.DeserializationContext;
++import tools.jackson.databind.JsonNode;
++import tools.jackson.databind.SerializationContext;
++import tools.jackson.databind.ValueDeserializer;
++import tools.jackson.databind.ValueSerializer;
+ 
+ // Formato JSON di Denaro deciso a mano: {"importo": 25.50, "valuta": "EUR"}.
+-// @JsonComponent registra serializzatore e deserializzatore nel mapper di Boot 3.5 (Jackson 2)
+-@JsonComponent
++// @JacksonComponent (ex @JsonComponent) registra serializzatore e deserializzatore nel mapper di Boot 4 (Jackson 3)
++@JacksonComponent
+ public class DenaroJson {
+ 
+-    public static class Serializzatore extends JsonSerializer<Denaro> {
++    public static class Serializzatore extends ValueSerializer<Denaro> {
+         @Override
+-        public void serialize(Denaro denaro, JsonGenerator generatore, SerializerProvider provider) throws IOException {
++        public void serialize(Denaro denaro, JsonGenerator generatore, SerializationContext contesto) {
+             generatore.writeStartObject();
+-            generatore.writeNumberField("importo", denaro.importo());
+-            generatore.writeStringField("valuta", denaro.valuta().getCurrencyCode());
++            generatore.writeNumberProperty("importo", denaro.importo());
++            generatore.writeStringProperty("valuta", denaro.valuta().getCurrencyCode());
+             generatore.writeEndObject();
+         }
+     }
+ 
+-    public static class Deserializzatore extends JsonDeserializer<Denaro> {
++    public static class Deserializzatore extends ValueDeserializer<Denaro> {
+         @Override
+-        public Denaro deserialize(JsonParser parser, DeserializationContext contesto) throws IOException {
+-            JsonNode nodo = parser.getCodec().readTree(parser);
++        public Denaro deserialize(JsonParser parser, DeserializationContext contesto) {
++            JsonNode nodo = parser.readValueAsTree();
+             if (!nodo.hasNonNull("importo") || !nodo.hasNonNull("valuta"))
+                 return contesto.reportInputMismatch(Denaro.class, "importo e valuta sono obbligatori");
+-            return new Denaro(new BigDecimal(nodo.get("importo").asText()),
+-                    Currency.getInstance(nodo.get("valuta").asText()));
++            return new Denaro(new BigDecimal(nodo.get("importo").asString()),
++                    Currency.getInstance(nodo.get("valuta").asString()));
+         }
+     }
+ }
+diff -ruN a/src/main/java/com/shopflow/comune/web/JsonConfig.java b/src/main/java/com/shopflow/comune/web/JsonConfig.java
+--- a/src/main/java/com/shopflow/comune/web/JsonConfig.java	2026-11-23 17:24:32.324955825 +0100
++++ b/src/main/java/com/shopflow/comune/web/JsonConfig.java	2026-11-23 17:18:14.072971850 +0100
+@@ -1,16 +1,16 @@
+ package com.shopflow.comune.web;
+ 
+-import com.fasterxml.jackson.databind.DeserializationFeature;
+-import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
++import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
+ import org.springframework.context.annotation.Bean;
+ import org.springframework.context.annotation.Configuration;
++import tools.jackson.databind.DeserializationFeature;
+ 
+-// Personalizza il mapper JSON di Boot 3.5 (Jackson 2): il contratto dell'API rifiuta i campi sconosciuti
++// Personalizza il mapper JSON di Boot 4 (Jackson 3, JsonMapper immutabile: si configura con il builder): il contratto dell'API rifiuta i campi sconosciuti
+ @Configuration
+ public class JsonConfig {
+ 
+     @Bean
+-    Jackson2ObjectMapperBuilderCustomizer rifiutaCampiSconosciuti() {
+-        return builder -> builder.featuresToEnable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
++    JsonMapperBuilderCustomizer rifiutaCampiSconosciuti() {
++        return builder -> builder.enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+     }
+ }
+diff -ruN a/src/main/java/com/shopflow/comune/web/WebConfig.java b/src/main/java/com/shopflow/comune/web/WebConfig.java
+--- a/src/main/java/com/shopflow/comune/web/WebConfig.java	1970-01-01 01:00:00.000000000 +0100
++++ b/src/main/java/com/shopflow/comune/web/WebConfig.java	2026-11-23 17:22:38.959151564 +0100
+@@ -0,0 +1,19 @@
++package com.shopflow.comune.web;
++
++import org.springframework.context.annotation.Configuration;
++import org.springframework.web.servlet.config.annotation.ApiVersionConfigurer;
++import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
++
++// MG2 Intermedio: versionamento nativo delle API (Spring Framework 7)
++@Configuration
++public class WebConfig implements WebMvcConfigurer {
++
++    @Override
++    public void configureApiVersioning(ApiVersionConfigurer configurer) {
++        configurer
++            .useRequestHeader("X-API-Version")      // il client indica la versione nell'header
++            .addSupportedVersions("1.0", "2.0")     // versioni accettate
++            .setVersionRequired(false)              // senza header i vecchi client continuano a funzionare
++            .setDefaultVersion("1.0");              // ...e ricevono la v1
++    }
++}
+diff -ruN a/src/main/java/com/shopflow/ordini/client/ClientConfig.java b/src/main/java/com/shopflow/ordini/client/ClientConfig.java
+--- a/src/main/java/com/shopflow/ordini/client/ClientConfig.java	2026-11-23 17:24:32.326403174 +0100
++++ b/src/main/java/com/shopflow/ordini/client/ClientConfig.java	2026-11-23 17:18:14.073177002 +0100
+@@ -1,29 +1,10 @@
+ package com.shopflow.ordini.client;
+ 
+-import org.springframework.boot.context.properties.EnableConfigurationProperties;
+-import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+-import org.springframework.boot.http.client.ClientHttpRequestFactorySettings;
+-import org.springframework.context.annotation.Bean;
+ import org.springframework.context.annotation.Configuration;
+-import org.springframework.web.client.RestClient;
+-import org.springframework.web.client.support.RestClientAdapter;
+-import org.springframework.web.service.invoker.HttpServiceProxyFactory;
++import org.springframework.web.service.registry.ImportHttpServices;
+ 
+-// Con Spring Framework 6.2 il client @HttpExchange si costruisce a mano: RestClient -> adattatore -> proxy.
+-// Indirizzo e timeout arrivano da MagazzinoProperties (shopflow.magazzino.*)
++// Registra il client in un gruppo "magazzino": indirizzo e timeout in application.properties
++// (spring.http.serviceclient.magazzino.*)
+ @Configuration
+-@EnableConfigurationProperties(MagazzinoProperties.class)
+-class ClientConfig {
+-
+-    @Bean
+-    MagazzinoClient magazzinoClient(RestClient.Builder builder, MagazzinoProperties proprieta) {
+-        var impostazioni = ClientHttpRequestFactorySettings.defaults().withReadTimeout(proprieta.readTimeout());
+-        var restClient = builder
+-                .baseUrl(proprieta.baseUrl())
+-                .requestFactory(ClientHttpRequestFactoryBuilder.detect().build(impostazioni))
+-                .build();
+-        return HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient))
+-                .build()
+-                .createClient(MagazzinoClient.class);
+-    }
+-}
++@ImportHttpServices(group = "magazzino", types = MagazzinoClient.class)
++class ClientConfig {}
+diff -ruN a/src/main/java/com/shopflow/ordini/client/MagazzinoClient.java b/src/main/java/com/shopflow/ordini/client/MagazzinoClient.java
+--- a/src/main/java/com/shopflow/ordini/client/MagazzinoClient.java	2026-11-23 17:24:32.326482375 +0100
++++ b/src/main/java/com/shopflow/ordini/client/MagazzinoClient.java	2026-11-23 17:18:14.073142042 +0100
+@@ -1,6 +1,6 @@
+ package com.shopflow.ordini.client;
+ 
+-import org.springframework.lang.Nullable;
++import org.jspecify.annotations.Nullable;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestParam;
+@@ -8,8 +8,7 @@
+ import org.springframework.web.service.annotation.HttpExchange;
+ import org.springframework.web.service.annotation.PostExchange;
+ 
+-// MG2 Avanzato: l'interfaccia dichiara le chiamate, Spring genera l'implementazione a runtime.
+-// Null-safety con le annotazioni di Spring (org.springframework.lang): @Nullable segnala il parametro opzionale
++// MG2 Avanzato: l'interfaccia dichiara le chiamate, Spring genera l'implementazione a runtime
+ @HttpExchange("/giacenze")
+ public interface MagazzinoClient {
+ 
+diff -ruN a/src/main/java/com/shopflow/ordini/client/MagazzinoGateway.java b/src/main/java/com/shopflow/ordini/client/MagazzinoGateway.java
+--- a/src/main/java/com/shopflow/ordini/client/MagazzinoGateway.java	2026-11-23 17:24:32.326443995 +0100
++++ b/src/main/java/com/shopflow/ordini/client/MagazzinoGateway.java	2026-11-23 17:18:14.073039741 +0100
+@@ -5,42 +5,35 @@
+ import com.shopflow.ordini.client.MagazzinoClient.Giacenza;
+ import com.shopflow.ordini.client.MagazzinoClient.RichiestaRiserva;
+ import com.shopflow.ordini.client.MagazzinoClient.Riserva;
+-import java.util.concurrent.Semaphore;
+-import org.springframework.retry.annotation.Backoff;
+-import org.springframework.retry.annotation.Retryable;
++import org.springframework.resilience.annotation.ConcurrencyLimit;
++import org.springframework.resilience.annotation.Retryable;
+ import org.springframework.stereotype.Service;
+ import org.springframework.web.client.HttpClientErrorException;
+ import org.springframework.web.client.HttpServerErrorException;
+ import org.springframework.web.client.ResourceAccessException;
+ 
+-// MG4: resilienza con Spring Retry (richiede @EnableRetry, vedi comune.ResilienzaConfig)
++// MG4 Intermedio: resilienza dichiarativa (richiede @EnableResilientMethods, vedi comune.ResilienzaConfig)
+ // MG2 Avanzato: adattatore in uscita che traduce le eccezioni HTTP in errori di dominio
+ @Service
+ public class MagazzinoGateway {
+ 
+     private final MagazzinoClient client;
+-    // Spring Framework 6.2 non ha un limite di concorrenza dichiarativo: si usa un semaforo a mano
+-    private final Semaphore concorrenza = new Semaphore(10);
+-
+     MagazzinoGateway(MagazzinoClient client) {
+         this.client = client;
+     }
+ 
+     @Retryable(
+-        retryFor = ResourceAccessException.class,    // riprova solo per timeout e problemi di rete
+-        maxAttempts = 4,                             // 4 chiamate in tutto: il primo tentativo + 3 ripetizioni
+-        backoff = @Backoff(delay = 200, multiplier = 2, maxDelay = 2000, random = true))   // attese crescenti con variazione casuale
++        includes = ResourceAccessException.class,   // riprova solo per timeout e problemi di rete
++        maxRetries = 3,                              // 3 tentativi dopo il primo: 4 chiamate in tutto
++        delay = 200, multiplier = 2,                 // attese di circa 200, 400, 800 ms
++        maxDelay = 2000, jitter = 50)                // tetto massimo e variazione casuale
+     public Giacenza giacenza(String sku) {
+         return client.giacenza(sku, null);
+     }
+ 
++    @ConcurrencyLimit(10)                            // al massimo 10 chiamate contemporanee
+     public Riserva riserva(RichiestaRiserva richiesta) {
+-        concorrenza.acquireUninterruptibly();        // al massimo 10 chiamate contemporanee
+-        try {
+-            return client.riserva(richiesta);
+-        } finally {
+-            concorrenza.release();
+-        }
++        return client.riserva(richiesta);
+     }
+ 
+     // Gli errori tornano come Result (MG1): i dettagli HTTP non arrivano al servizio di dominio
+diff -ruN a/src/main/java/com/shopflow/ordini/client/MagazzinoProperties.java b/src/main/java/com/shopflow/ordini/client/MagazzinoProperties.java
+--- a/src/main/java/com/shopflow/ordini/client/MagazzinoProperties.java	2026-11-23 17:24:32.326519756 +0100
++++ b/src/main/java/com/shopflow/ordini/client/MagazzinoProperties.java	1970-01-01 01:00:00.000000000 +0100
+@@ -1,8 +0,0 @@
+-package com.shopflow.ordini.client;
+-
+-import java.time.Duration;
+-import org.springframework.boot.context.properties.ConfigurationProperties;
+-
+-// Indirizzo e timeout del servizio di magazzino remoto: shopflow.magazzino.* in application.properties
+-@ConfigurationProperties("shopflow.magazzino")
+-record MagazzinoProperties(String baseUrl, Duration readTimeout) {}
+diff -ruN a/src/main/java/com/shopflow/ordini/client/package-info.java b/src/main/java/com/shopflow/ordini/client/package-info.java
+--- a/src/main/java/com/shopflow/ordini/client/package-info.java	2026-11-23 17:24:32.326351863 +0100
++++ b/src/main/java/com/shopflow/ordini/client/package-info.java	2026-11-23 17:18:14.073160322 +0100
+@@ -3,9 +3,9 @@
+  * {@code inventory-service}). Nel monolite il magazzino è un modulo locale: questo client non è usato dal caso
+  * d'uso CreaOrdine, ma è configurato e testato contro un server HTTP finto.
+  * <p>
+- * Tutto il package è NON nullo, salvo dove indicato con {@code @Nullable} (annotazioni di Spring).
++ * Tutto il package è NON nullo, salvo dove indicato con {@code @Nullable}.
+  */
+-@NonNullApi
++@NullMarked
+ package com.shopflow.ordini.client;
+ 
+-import org.springframework.lang.NonNullApi;
++import org.jspecify.annotations.NullMarked;
+diff -ruN a/src/main/java/com/shopflow/ordini/interno/CreaOrdineConRetry.java b/src/main/java/com/shopflow/ordini/interno/CreaOrdineConRetry.java
+--- a/src/main/java/com/shopflow/ordini/interno/CreaOrdineConRetry.java	2026-11-23 17:24:32.326069280 +0100
++++ b/src/main/java/com/shopflow/ordini/interno/CreaOrdineConRetry.java	2026-11-23 17:18:14.073077011 +0100
+@@ -6,8 +6,7 @@
+ import com.shopflow.pagamenti.PagamentoRifiutatoException;
+ import org.springframework.context.annotation.Primary;
+ import org.springframework.orm.ObjectOptimisticLockingFailureException;
+-import org.springframework.retry.annotation.Backoff;
+-import org.springframework.retry.annotation.Retryable;
++import org.springframework.resilience.annotation.Retryable;
+ import org.springframework.stereotype.Service;
+ 
+ // MG5 Avanzato: il retry sta al confine PIÙ ESTERNO del caso d'uso, fuori dalla transazione.
+@@ -24,9 +23,7 @@
+ 
+     // Ogni tentativo: transazione nuova, ordine rifatto da capo (e nuovo addebito: con un gestore
+     // di pagamento reale l'addebito andrebbe fatto fuori dalla transazione, vedi MG5 e MG9)
+-    @Retryable(retryFor = ObjectOptimisticLockingFailureException.class,
+-               maxAttempts = 4,                          // 4 tentativi in tutto: il primo + 3 ripetizioni
+-               backoff = @Backoff(delay = 50))
++    @Retryable(includes = ObjectOptimisticLockingFailureException.class, maxRetries = 3, delay = 50)
+     @Override
+     public OrdineId esegui(RichiestaOrdine richiesta) throws PagamentoRifiutatoException {
+         return servizio.esegui(richiesta);
+diff -ruN a/src/main/java/com/shopflow/ordini/interno/ErroriOrdineHttp.java b/src/main/java/com/shopflow/ordini/interno/ErroriOrdineHttp.java
+--- a/src/main/java/com/shopflow/ordini/interno/ErroriOrdineHttp.java	2026-11-23 17:24:32.326282972 +0100
++++ b/src/main/java/com/shopflow/ordini/interno/ErroriOrdineHttp.java	2026-11-23 17:18:14.073108301 +0100
+@@ -21,7 +21,7 @@
+ 
+     @ExceptionHandler
+     ProblemDetail pagamento(PagamentoRifiutatoException e) {
+-        var p = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, e.getMessage());
++        var p = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
+         p.setTitle("Pagamento rifiutato");
+         return p;
+     }
+diff -ruN a/src/main/java/com/shopflow/ordini/interno/OrdineController.java b/src/main/java/com/shopflow/ordini/interno/OrdineController.java
+--- a/src/main/java/com/shopflow/ordini/interno/OrdineController.java	2026-11-23 17:24:32.326208951 +0100
++++ b/src/main/java/com/shopflow/ordini/interno/OrdineController.java	2026-11-23 17:22:38.959199944 +0100
+@@ -17,8 +17,7 @@
+ import org.springframework.web.bind.annotation.RestController;
+ 
+ // MG3: adattatore in ingresso, traduce HTTP in una chiamata alla porta
+-// MG2: due versioni dello stesso endpoint, scelte a mano con la condizione "headers" della mappatura:
+-// con Spring Framework 6.2 non esiste un supporto nativo al versionamento
++// MG2: due versioni dello stesso endpoint, lette dall'header X-API-Version (vedi WebConfig)
+ @RestController
+ @RequestMapping("/ordini")
+ class OrdineController {
+@@ -37,14 +36,12 @@
+         return creaOrdine.esegui(richiesta);
+     }
+ 
+-    // v1: è la versione di default, risponde anche quando l'header X-API-Version manca o ha un altro valore
+-    @GetMapping("/{id}")
++    @GetMapping(path = "/{id}", version = "1.0")
+     ResponseEntity<OrdineV1> dettaglioV1(@PathVariable UUID id) {
+         return ResponseEntity.of(servizio.v1(new OrdineId(id)));
+     }
+ 
+-    // v2: scelta solo se l'header vale esattamente 2.0 (la mappatura più specifica vince)
+-    @GetMapping(path = "/{id}", headers = "X-API-Version=2.0")
++    @GetMapping(path = "/{id}", version = "2.0")
+     ResponseEntity<OrdineV2> dettaglioV2(@PathVariable UUID id) {
+         return ResponseEntity.of(servizio.v2(new OrdineId(id)));
+     }
+diff -ruN a/src/main/resources/application.properties b/src/main/resources/application.properties
+--- a/src/main/resources/application.properties	2026-11-23 17:24:32.327055643 +0100
++++ b/src/main/resources/application.properties	2026-11-23 17:22:38.959070983 +0100
+@@ -10,15 +10,15 @@
+ spring.jpa.hibernate.ddl-auto=update
+ spring.jpa.open-in-view=false
+ # traduce le eccezioni di persistenza in DataAccessException (è il default, esplicitato dal team)
+-spring.dao.exceptiontranslation.enabled=true
++spring.persistence.exceptiontranslation.enabled=true
+ 
+ # MG5: registro eventi di Spring Modulith
+ spring.modulith.events.republish-outstanding-events-on-restart=true
+ spring.modulith.events.completion-mode=archive
+ 
+-# MG2: client dichiarativo verso il magazzino remoto (servizio di MG6): indirizzo e timeout letti da MagazzinoProperties
+-shopflow.magazzino.base-url=http://localhost:8081
+-shopflow.magazzino.read-timeout=2s
++# MG2: gruppo del client dichiarativo verso il magazzino remoto (servizio di MG6)
++spring.http.serviceclient.magazzino.base-url=http://localhost:8081
++spring.http.serviceclient.magazzino.read-timeout=2s
+ 
+ # Gestore pagamenti simulato: oltre questa soglia il pagamento è rifiutato (prova del rollback, MG5)
+ shopflow.pagamenti.soglia-massima=1000.00
+diff -ruN a/src/test/java/com/shopflow/FlussoOrdineTest.java b/src/test/java/com/shopflow/FlussoOrdineTest.java
+--- a/src/test/java/com/shopflow/FlussoOrdineTest.java	2026-11-23 17:24:32.328006606 +0100
++++ b/src/test/java/com/shopflow/FlussoOrdineTest.java	2026-11-23 17:22:38.972033795 +0100
+@@ -2,28 +2,27 @@
+ 
+ import static org.assertj.core.api.Assertions.assertThat;
+ 
+-import java.util.List;
+ import java.util.Map;
+ import org.junit.jupiter.api.AfterEach;
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
+ import org.springframework.boot.test.context.SpringBootTest;
+-import org.springframework.boot.test.web.client.TestRestTemplate;
+ import org.springframework.context.annotation.Import;
+-import org.springframework.http.HttpEntity;
+-import org.springframework.http.HttpHeaders;
+-import org.springframework.http.HttpMethod;
+ import org.springframework.http.HttpStatus;
++import org.springframework.http.MediaType;
+ import org.springframework.jdbc.core.simple.JdbcClient;
++import org.springframework.test.web.servlet.client.RestTestClient;
+ 
+ // Flusso completo su HTTP: ordini -> magazzino (scarico, stessa transazione) -> pagamenti -> evento -> magazzino
+-// Client di test: TestRestTemplate (Boot 3.5), con server su porta casuale
++// MG2: RestTestClient (+ @AutoConfigureRestTestClient, modulo spring-boot-resttestclient)
+ @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "shopflow.dati-demo=false")
++@AutoConfigureRestTestClient
+ @Import(TestcontainersConfiguration.class)
+ class FlussoOrdineTest {
+ 
+-    @Autowired TestRestTemplate rest;
++    @Autowired RestTestClient client;
+     @Autowired JdbcClient jdbc;
+ 
+     @BeforeEach
+@@ -32,11 +31,14 @@
+     }
+ 
+     @Test
+-    @SuppressWarnings("unchecked")
+     void ordineCreatoScaricaLoStockEPreparaLaSpedizione() {
+-        var creazione = rest.postForEntity("/ordini", richiesta("ABC-1", 3, "12.00"), Map.class);
+-        assertThat(creazione.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+-        var id = creazione.getBody().get("valore");
++        var id = client.post().uri("/ordini")
++                .contentType(MediaType.APPLICATION_JSON)
++                .body(richiesta("ABC-1", 3, "12.00"))
++                .exchange()
++                .expectStatus().isCreated()
++                .expectBody(Map.class).returnResult().getResponseBody()
++                .get("valore");
+ 
+         // scarico nella stessa transazione dell'ordine (MG5)
+         assertThat(giacenza("ABC-1")).isEqualTo(7);
+@@ -47,29 +49,34 @@
+         assertThat(jdbc.sql("select count(*) from event_publication_archive").query(Long.class).single()).isOne();
+ 
+         // lettura v2 dello stesso ordine
+-        var intestazioni = new HttpHeaders();
+-        intestazioni.add("X-API-Version", "2.0");
+-        var v2 = rest.exchange("/ordini/{id}", HttpMethod.GET, new HttpEntity<>(intestazioni), Map.class, id);
+-        assertThat(v2.getStatusCode()).isEqualTo(HttpStatus.OK);
+-        var totale = (Map<String, Object>) v2.getBody().get("totale");
+-        assertThat(totale.get("importo")).isEqualTo(36.0);
+-        assertThat(totale.get("valuta")).isEqualTo("EUR");
++        client.get().uri("/ordini/{id}", id).header("X-API-Version", "2.0")
++                .exchange()
++                .expectStatus().isOk()
++                .expectBody()
++                .jsonPath("$.totale.importo").isEqualTo(36.0)
++                .jsonPath("$.totale.valuta").isEqualTo("EUR");
+     }
+ 
+     @Test
+     void stockInsufficienteDa409ENonLasciaTracce() {
+-        var risposta = rest.postForEntity("/ordini", richiesta("ABC-1", 50, "12.00"), Map.class);
++        client.post().uri("/ordini")
++                .contentType(MediaType.APPLICATION_JSON)
++                .body(richiesta("ABC-1", 50, "12.00"))
++                .exchange()
++                .expectStatus().isEqualTo(HttpStatus.CONFLICT)
++                .expectBody().jsonPath("$.sku").isEqualTo("ABC-1");
+ 
+-        assertThat(risposta.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+-        assertThat(risposta.getBody()).containsEntry("sku", "ABC-1");
+         assertThat(giacenza("ABC-1")).isEqualTo(10);
+         assertThat(jdbc.sql("select count(*) from ordini").query(Long.class).single()).isZero();
+     }
+ 
+     @Test
+     void richiestaSenzaRigheDa400() {
+-        var risposta = rest.postForEntity("/ordini", Map.of("idCliente", "C-1", "righe", List.of()), Map.class);
+-        assertThat(risposta.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
++        client.post().uri("/ordini")
++                .contentType(MediaType.APPLICATION_JSON)
++                .body(Map.of("idCliente", "C-1", "righe", java.util.List.of()))
++                .exchange()
++                .expectStatus().isBadRequest();
+     }
+ 
+     // Il mapper rifiuta i campi sconosciuti (vedi comune.web.JsonConfig)
+@@ -77,9 +84,12 @@
+     void campoSconosciutoNellaRichiestaDa400() {
+         var corpo = new java.util.HashMap<>(richiesta("ABC-1", 1, "12.00"));
+         corpo.put("scontoSegreto", 99);
+-        var risposta = rest.postForEntity("/ordini", corpo, Map.class);
++        client.post().uri("/ordini")
++                .contentType(MediaType.APPLICATION_JSON)
++                .body(corpo)
++                .exchange()
++                .expectStatus().isBadRequest();
+ 
+-        assertThat(risposta.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+         assertThat(giacenza("ABC-1")).isEqualTo(10);
+     }
+ 
+@@ -95,7 +105,7 @@
+     }
+ 
+     private static Map<String, Object> richiesta(String sku, int quantita, String prezzo) {
+-        return Map.of("idCliente", "C-1", "righe", List.of(Map.of(
++        return Map.of("idCliente", "C-1", "righe", java.util.List.of(Map.of(
+                 "sku", sku, "quantita", quantita,
+                 "prezzo", Map.of("importo", prezzo, "valuta", "EUR"))));
+     }
+diff -ruN a/src/test/java/com/shopflow/ordini/client/MagazzinoGatewayTest.java b/src/test/java/com/shopflow/ordini/client/MagazzinoGatewayTest.java
+--- a/src/test/java/com/shopflow/ordini/client/MagazzinoGatewayTest.java	2026-11-23 17:24:32.327941095 +0100
++++ b/src/test/java/com/shopflow/ordini/client/MagazzinoGatewayTest.java	2026-11-23 17:19:51.294189672 +0100
+@@ -35,9 +35,9 @@
+ 
+     @DynamicPropertySource
+     static void indirizzo(DynamicPropertyRegistry registry) {
+-        registry.add("shopflow.magazzino.base-url",
++        registry.add("spring.http.serviceclient.magazzino.base-url",
+                 () -> "http://localhost:" + server.getAddress().getPort());
+-        registry.add("shopflow.magazzino.read-timeout", () -> "300ms");
++        registry.add("spring.http.serviceclient.magazzino.read-timeout", () -> "300ms");
+     }
+ 
+     @Autowired MagazzinoGateway gateway;
+diff -ruN a/src/test/java/com/shopflow/ordini/interno/AuditAspectTest.java b/src/test/java/com/shopflow/ordini/interno/AuditAspectTest.java
+--- a/src/test/java/com/shopflow/ordini/interno/AuditAspectTest.java	2026-11-23 17:24:32.327835933 +0100
++++ b/src/test/java/com/shopflow/ordini/interno/AuditAspectTest.java	2026-11-23 17:18:40.044889608 +0100
+@@ -15,15 +15,15 @@
+ import org.springframework.beans.factory.annotation.Autowired;
+ import org.springframework.boot.test.context.SpringBootTest;
+ import org.springframework.context.annotation.Import;
+-import org.springframework.boot.test.mock.mockito.MockBean;
++import org.springframework.test.context.bean.override.mockito.MockitoBean;
+ 
+ // MG4 Intermedio: chiamata da un altro bean (passa dal proxy) e chiamata con this (lo salta)
+ @SpringBootTest(properties = "shopflow.dati-demo=false")
+ @Import(TestcontainersConfiguration.class)
+ class AuditAspectTest {
+ 
+-    @MockBean RegistroAudit registro;         // collaboratore dell'aspect, sostituito da un mock
+-    @MockBean ScaricoMagazzino magazzino;     // il magazzino non serve per questa prova
++    @MockitoBean RegistroAudit registro;         // collaboratore dell'aspect, sostituito da un mock
++    @MockitoBean ScaricoMagazzino magazzino;     // il magazzino non serve per questa prova
+     @Autowired CreaOrdineService servizio;       // il bean iniettato è il proxy
+ 
+     @Test
+diff -ruN a/src/test/java/com/shopflow/ordini/interno/ContrattoJsonTest.java b/src/test/java/com/shopflow/ordini/interno/ContrattoJsonTest.java
+--- a/src/test/java/com/shopflow/ordini/interno/ContrattoJsonTest.java	2026-11-23 17:24:32.327876164 +0100
++++ b/src/test/java/com/shopflow/ordini/interno/ContrattoJsonTest.java	2026-11-23 17:20:41.574128358 +0100
+@@ -3,8 +3,8 @@
+ import static org.assertj.core.api.Assertions.assertThat;
+ import static org.assertj.core.api.Assertions.assertThatThrownBy;
+ 
+-import com.fasterxml.jackson.databind.ObjectMapper;
+-import com.fasterxml.jackson.databind.exc.MismatchedInputException;
++import tools.jackson.databind.ObjectMapper;
++import tools.jackson.databind.exc.MismatchedInputException;
+ import com.shopflow.comune.Denaro;
+ import com.shopflow.comune.web.JsonConfig;
+ import java.time.Instant;
+diff -ruN a/src/test/java/com/shopflow/ordini/interno/OrdineControllerVersioniTest.java b/src/test/java/com/shopflow/ordini/interno/OrdineControllerVersioniTest.java
+--- a/src/test/java/com/shopflow/ordini/interno/OrdineControllerVersioniTest.java	2026-11-23 17:24:32.327733352 +0100
++++ b/src/test/java/com/shopflow/ordini/interno/OrdineControllerVersioniTest.java	2026-11-23 17:22:38.959247175 +0100
+@@ -14,8 +14,8 @@
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ import org.springframework.beans.factory.annotation.Autowired;
+-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+-import org.springframework.boot.test.mock.mockito.MockBean;
++import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
++import org.springframework.test.context.bean.override.mockito.MockitoBean;
+ import org.springframework.test.web.servlet.MockMvc;
+ 
+ // MG2 Intermedio: un test per ogni versione pubblicata + versione non supportata
+@@ -26,8 +26,8 @@
+     private static final Instant CREATO = Instant.parse("2026-11-23T14:30:00Z");
+ 
+     @Autowired MockMvc mockMvc;
+-    @MockBean CreaOrdine creaOrdine;                      // sostituisce il bean nel contesto con un mock
+-    @MockBean OrdineQueryService servizio;
++    @MockitoBean CreaOrdine creaOrdine;                  // MG2: @MockitoBean al posto di @MockBean
++    @MockitoBean OrdineQueryService servizio;
+ 
+     @BeforeEach
+     void dati() {
+@@ -53,12 +53,10 @@
+                .andExpect(jsonPath("$.creatoIl").value("2026-11-23T14:30:00Z"));
+     }
+ 
+-    // Senza supporto nativo al versionamento, una versione sconosciuta non è un errore: cade sulla mappatura di default
+     @Test
+-    void versioneSconosciutaRiceveLaV1() throws Exception {
++    void versioneNonSupportataDa400() throws Exception {
+         mockMvc.perform(get("/ordini/{id}", ID).header("X-API-Version", "9.9"))
+-               .andExpect(status().isOk())
+-               .andExpect(jsonPath("$.totale").value(25.50));
++               .andExpect(status().isBadRequest());
+     }
+ 
+     @Test
+diff -ruN a/src/test/java/com/shopflow/TestcontainersConfiguration.java b/src/test/java/com/shopflow/TestcontainersConfiguration.java
+--- a/src/test/java/com/shopflow/TestcontainersConfiguration.java	2026-11-23 17:24:32.327211165 +0100
++++ b/src/test/java/com/shopflow/TestcontainersConfiguration.java	2026-11-23 17:22:38.959113333 +0100
+@@ -3,7 +3,7 @@
+ import org.springframework.boot.test.context.TestConfiguration;
+ import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+ import org.springframework.context.annotation.Bean;
+-import org.testcontainers.containers.PostgreSQLContainer;
++import org.testcontainers.postgresql.PostgreSQLContainer;
+ import org.testcontainers.utility.DockerImageName;
+ 
+ // MG5: "meglio un PostgreSQL vero (Testcontainers) di un database in memoria"
+@@ -12,7 +12,7 @@
+ 
+     @Bean
+     @ServiceConnection                                   // Boot ricava url, utente e password dal container
+-    PostgreSQLContainer<?> postgres() {                  // Testcontainers 1.x: classe generica
+-        return new PostgreSQLContainer<>(DockerImageName.parse("postgres:17"));
++    PostgreSQLContainer postgres() {
++        return new PostgreSQLContainer(DockerImageName.parse("postgres:17"));
+     }
+ }
