@@ -491,3 +491,32 @@ Obiettivo: per un client di un "Servizio meteo" che a volte fallisce con un time
 
 ### Difficile
 Obiettivo: in un'applicazione "Iscrizione a un corso", pubblicare l'evento `IscrizioneConfermata` quando l'iscrizione è registrata e inviare un'e-mail di benvenuto (simulata) solo dopo il commit. Scrivere due test: nel primo l'iscrizione va a buon fine e l'e-mail parte; nel secondo la transazione fallisce dopo la pubblicazione dell'evento e l'e-mail non parte.
+
+## Dove si usa in ShopFlow
+
+Percorsi relativi a `MG2_lun-2026-11-23_Spring-Boot-3.5-a-4.1.2/shopflow-boot35/src/main/java/com/shopflow/`
+
+**Aspect e pointcut (AOP)**
+- `comune/audit/AuditAspect.java`: aspect `@Aspect` con `@AfterReturning(pointcut = "@annotation(audited)")`, come nell'esempio *Un aspect che scatta solo sui metodi con la propria annotazione*
+- `comune/audit/Audited.java`: l'annotazione `@Audited` con `@Retention(RUNTIME)`
+- `ordini/interno/CreaOrdineService.java:37`: `@Audited(azione = "CREA_ORDINE")` sul metodo `esegui`
+- `ordini/interno/TempiAspect.java:18`: `@Around("execution(public * com.shopflow.ordini.interno..*Service.*(..))")`, l'aspect che misura i tempi dei servizi del modulo `ordini` (esempio *Base*)
+- `src/test/java/com/shopflow/ordini/interno/AuditAspectTest.java`: verifica che l'aspect scatti da fuori e non per la self-invocation (test *chiamataEsternaVieneRegistrata* e *autoChiamataNonVieneRegistrata*)
+
+**Transazioni (`@Transactional`)**
+- `ordini/interno/CreaOrdineService.java:38`: `@Transactional(rollbackFor = Exception.class)` sul caso d'uso `esegui`. Il `rollbackFor` serve perché `PagamentoRifiutatoException` è un'eccezione controllata (`pagamenti/PagamentoRifiutatoException.java`)
+- `ordini/interno/OrdineJpaAdapter.java:28`: `@Transactional` sul metodo `salva`, che si unisce alla transazione del caso d'uso (propagazione REQUIRED)
+- `ordini/interno/RegistroTentativi.java:25`: `@Transactional(propagation = Propagation.REQUIRES_NEW)` sul metodo `registra`, che scrive il tentativo in una transazione separata
+- `magazzino/interno/ScaricoService.java:18`: `@Transactional` sul metodo `scarica`, che implementa la porta `ordini/spi/ScaricoMagazzino`
+- `ordini/interno/OrdineQueryService.java:23` e `:28`: `@Transactional(readOnly = true)` sui metodi di lettura `v1` e `v2`
+
+**Resilienza (`@Retryable` e `@ConcurrencyLimit`)**
+- `comune/ResilienzaConfig.java:8`: `@EnableResilientMethods`, senza la quale `@Retryable` e `@ConcurrencyLimit` non hanno effetto
+- `ordini/client/MagazzinoGateway.java:25`: `@Retryable` su `giacenza`, con `includes = ResourceAccessException.class` (esempio *Intermedio*)
+- `ordini/client/MagazzinoGateway.java:34`: `@ConcurrencyLimit(10)` su `riserva`
+- `ordini/interno/CreaOrdineConRetry.java:26`: `@Retryable(includes = ObjectOptimisticLockingFailureException.class, maxRetries = 3, delay = 50)` sul metodo `esegui`, che chiama `CreaOrdineService` attraverso il proxy
+
+**Eventi applicativi**
+- `ordini/OrdineConfermato.java`: il `record` dell'evento, nel package API del modulo `ordini`
+- `ordini/interno/CreaOrdineService.java:54`: `eventi.publishEvent(new OrdineConfermato(...))`, pubblicato dentro la transazione (esempio *Avanzato*)
+- `magazzino/interno/PreparaSpedizione.java:30-31`: `@TransactionalEventListener` con `@Transactional(propagation = Propagation.REQUIRES_NEW)` sul metodo `su`. Il magazzino ascolta l'evento solo dopo il commit di `ordini`, e il commento nel file ricorda che il listener deve essere idempotente

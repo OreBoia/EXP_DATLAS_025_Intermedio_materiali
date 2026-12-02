@@ -318,6 +318,27 @@ class RegoleArchitettura {
 - Modulith controlla i confini tra moduli; ArchUnit controlla le regole dentro un modulo: si usano insieme
 - Con Java 25 serve ArchUnit 1.4.1 o successivo
 
+## Parole chiave di ArchUnit
+
+Una regola ArchUnit si legge come una frase: *"nessuna classe che [filtro] deve [condizione]"*. Qui le parole più importanti e più usate; tutte le altre sono nella [documentazione ufficiale di ArchUnit](https://www.archunit.org/userguide/html/000_Index.html) e nella [Javadoc](https://javadoc.io/doc/com.tngtech.archunit/archunit/latest/index.html).
+
+| Parola chiave | Esempio | Cosa significa |
+|---|---|---|
+| `noClasses()` / `classes()` | `noClasses().that()...` | Apre la regola: `noClasses()` vieta qualcosa, `classes()` impone qualcosa |
+| `that()` | `noClasses().that().resideInAPackage("..dominio..")` | Filtro: sceglie a quali classi si applica la regola |
+| `should()` | `....should().dependOnClassesThat()...` | Condizione che le classi filtrate devono rispettare (con `noClasses()` la negazione è già nel nome) |
+| `resideInAPackage` / `resideInAnyPackage` | `resideInAnyPackage("org.springframework..", "jakarta.persistence..")` | Filtro per package; `..` indica qualsiasi profondità, `resideInAnyPackage` accetta più package |
+| `dependOnClassesThat()` | `.should().dependOnClassesThat().resideInAPackage("org.springframework..")` | Vero se la classe usa (campi, parametri, chiamate, `extends`, `implements`) una classe che corrisponde |
+| `onlyDependOnClassesThat()` | `.should().onlyDependOnClassesThat().resideInAnyPackage("java..", "..dominio..")` | Lista bianca: la classe può dipendere solo da ciò che è indicato |
+| `haveSimpleNameEndingWith` | `classes().that().haveSimpleNameEndingWith("Controller")` | Filtro sul nome semplice della classe |
+| `areAnnotatedWith` / `beAnnotatedWith` | `classes().that().areAnnotatedWith(RestController.class)` | Filtro per annotazione (`areAnnotatedWith`) o condizione sull'annotazione (`beAnnotatedWith`) |
+| `because("...")` | `.because("il dominio deve restare testabile")` | Spiega perché la regola esiste: il testo compare nel messaggio di errore |
+| `check(classi)` | `.check(classi)` | Esegue la regola sulle classi importate; se è violata lancia `AssertionError` |
+| `ClassFileImporter` / `ImportOption` | `new ClassFileImporter().withImportOption(new ImportOption.DoNotIncludeTests()).importPackages("com.shopflow")` | Legge il bytecode dei package indicati; `DoNotIncludeTests` esclude il codice di test |
+| `layeredArchitecture()` | `layeredArchitecture().layer("Servizio").definedBy("..servizio..")` | Regole tra livelli: `whereLayer("Servizio").mayOnlyBeAccessedByLayers("Controller")` |
+| `slices()` / `beFreeOfCycles()` | `slices().matching("com.shopflow.(*)..").should().beFreeOfCycles()` | Gruppi di classi (per esempio i moduli) che non devono dipendere l'uno dall'altro in cerchio |
+| `allowEmptyShould(true)` | `regola.allowEmptyShould(true)` | Di default la regola fallisce se il filtro non trova classi (evita falsi verdi); questa opzione lo disattiva |
+
 ## Esercizi
 
 ### Facile
