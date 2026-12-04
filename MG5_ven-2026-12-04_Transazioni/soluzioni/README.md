@@ -35,10 +35,10 @@ Punti da discutere:
 
 ## Medio — Prenotazione sale (tre difetti)
 
-Il progetto contiene le due versioni affiancate:
+Il progetto di partenza da consegnare agli studenti è in [esercizi](../esercizi/02_prenotazione-sale/README.md)
+(3 test verdi, difetti non segnalati). La soluzione contiene le due versioni affiancate:
 - [PrenotazioneServiceDifettoso](02_prenotazione-sale/src/main/java/com/sale/PrenotazioneServiceDifettoso.java): la
-  versione di partenza con i tre difetti. Si può consegnare agli studenti rinominandola `PrenotazioneService` (e
-  togliendo i commenti `DIFETTO`).
+  versione di partenza, con i commenti `DIFETTO` per il docente.
 - [PrenotazioneService](02_prenotazione-sale/src/main/java/com/sale/PrenotazioneService.java): la versione corretta,
   con i commenti `CORREZIONE`.
 
