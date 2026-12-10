@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- Solo aggregatore: serve per costruire tutto con un comando. NON è il parent dei servizi,
+         che restano progetti indipendenti (ciascuno si costruisce e si rilascia da solo) -->
+    <groupId>com.shopflow</groupId>
+    <artifactId>shopflow-microservizi</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <modules>
+        <module>registry</module>
+        <module>inventory-service</module>
+        <module>order-service</module>
+    </modules>
+</project>
