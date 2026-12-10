@@ -459,7 +459,12 @@ Obiettivo: in un'applicazione "Anagrafica clienti" già funzionante scrivere un 
 Obiettivo: in un monolite modulare "Prenotazioni hotel" con moduli `camere`, `prenotazioni` e `fatturazione` e un database unico, scegliere per iscritto quale modulo estrarre per primo, motivando la scelta con almeno tre criteri (bounded context, dati, ritmo di rilascio). Estrarre il modulo scelto in un servizio con database proprio, sostituire la chiamata diretta con una porta più un client HTTP e verificare che non resti nessuna tabella condivisa.
 
 ### Difficile
-Obiettivo: in un'applicazione "Consegne a domicilio" un servizio `tariffe` risponde con 503 a due richieste su tre e con 1 secondo di ritardo alle altre. Costruire il chiamante con timeout, `@Retryable` e `@ConcurrencyLimit(3)`, lanciare 20 richieste contemporanee e misurare tentativi e tempo totale con e senza il limite. Spiegare per iscritto perché la richiesta di creazione di una consegna (`POST`) non deve essere ripetuta senza una chiave di idempotenza.
+Obiettivo: da zero, due microservizi di "Consegne a domicilio".
+- `tariffe-service` (8081): prezzo = 3,50 + 0,40 × km; le richieste 3, 6, 9… rispondono dopo 1 s, le altre 503
+- `consegne-service` (8080): `POST /consegne` chiama tariffe con timeout, `@Retryable` (solo errori transitori), `@ConcurrencyLimit(3)` e chiave `Idempotency-Key`
+- Misura: 20 richieste contemporanee con `ProvaCarico.java`, con e senza il limite; risposte scritte a 3 domande
+
+Traccia completa: `esercizi/03_consegne-domicilio/README.md`.
 
 ## Dove si usa in ShopFlow
 
